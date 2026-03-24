@@ -1,0 +1,14 @@
+# Build artifacts
+poisson_mpi
+*.o
+
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.synctex.gz
+
+# OS/editor
+.DS_Store
+.vscode/

@@ -1,0 +1,10 @@
+2D Poisson with Jacobi (MPI)
+Global domain: ntx=128 nty=128
+Process grid : 2 x 2
+Tolerance    : 1.000e-06
+Max iters    : 30000
+Converged in 7748 iterations
+Final residual: 9.99727904e-07
+Max error vs exact solution: 6.68754537e-03
+Execution time (s): 0.082636
+RESULT,size=4,ntx=128,nty=128,iters=7748,time=0.082636000,residual=9.997279042e-07,maxerr=6.687545366e-03

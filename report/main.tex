@@ -1,0 +1,156 @@
+\documentclass[a4paper,11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\geometry{margin=1in}
+
+\title{\textbf{Numerical Solution of the 2D Poisson Equation using MPI}}
+\author{Samia Lachgar\\College of Computing, UM6P}
+\date{March 2026}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+
+This lab solves the two-dimensional Poisson equation on $\Omega=[0,1]\times[0,1]$ using a parallel Jacobi method with MPI. The implementation is based on domain decomposition, halo exchange, and collective convergence checking.
+
+The model equation is:
+\[
+-\Delta u(x,y)=f(x,y), \qquad (x,y)\in\Omega,
+\]
+with Dirichlet boundary condition:
+\[
+u(x,y)=0, \qquad (x,y)\in\partial\Omega.
+\]
+
+\section{Problem Setup}
+
+The chosen right-hand side is
+\[
+f(x,y)=2(x^2-x+y^2-y),
+\]
+which corresponds to the analytical solution
+\[
+u(x,y)=xy(x-1)(y-1).
+\]
+This exact solution is used to validate the numerical result.
+
+\section{Finite-Difference Discretization}
+
+We discretize the interior with $N_x=\texttt{ntx}$ and $N_y=\texttt{nty}$ points:
+\[
+h_x=\frac{1}{N_x+1},\qquad h_y=\frac{1}{N_y+1}.
+\]
+The second derivatives are approximated by centered finite differences:
+\[
+\frac{\partial^2 u}{\partial x^2}\approx\frac{u_{i+1,j}-2u_{i,j}+u_{i-1,j}}{h_x^2},
+\qquad
+\frac{\partial^2 u}{\partial y^2}\approx\frac{u_{i,j+1}-2u_{i,j}+u_{i,j-1}}{h_y^2}.
+\]
+
+The Jacobi update used in code is
+\[
+u^{n+1}_{i,j}=c_0\Big(c_1(u^n_{i+1,j}+u^n_{i-1,j})+c_2(u^n_{i,j+1}+u^n_{i,j-1})-f_{i,j}\Big),
+\]
+with
+\[
+c_0=\frac{\tfrac12 h_x^2h_y^2}{h_x^2+h_y^2},
+\quad
+c_1=\frac{1}{h_x^2},
+\quad
+c_2=\frac{1}{h_y^2}.
+\]
+
+\section{MPI Parallelization Strategy}
+
+\subsection{2D Cartesian Topology}
+
+Processes are arranged in a 2D grid:
+\begin{itemize}
+    \item `MPI\_Dims\_create` computes process-grid dimensions.
+    \item `MPI\_Cart\_create` builds a non-periodic Cartesian communicator.
+    \item `MPI\_Cart\_shift` returns North/South and West/East neighbors.
+\end{itemize}
+
+\subsection{Domain Decomposition and Ghost Cells}
+
+Each rank owns one rectangular subdomain of interior points plus a 1-cell halo on each side.
+If local interior size is $(n_x, n_y)$, allocated arrays are $(n_x+2)\times(n_y+2)$.
+
+Global interior indices are split with block decomposition, including remainder handling to ensure correctness for any number of processes.
+
+\subsection{Halo Exchange}
+
+At each iteration, each process exchanges four boundaries:
+\begin{itemize}
+    \item top/bottom rows with North/South neighbors,
+    \item left/right columns with West/East neighbors.
+\end{itemize}
+`MPI\_Sendrecv` is used to avoid deadlock.
+Columns are exchanged using a derived datatype created by `MPI\_Type\_vector`.
+
+\section{Convergence Criterion}
+
+After every Jacobi sweep, each rank computes a local residual contribution:
+\[
+r_{\text{local}}^2=\sum (u^{n+1}_{i,j}-u^n_{i,j})^2.
+\]
+A global reduction gives
+\[
+r=\sqrt{\frac{\sum\limits_{\text{all ranks}} r_{\text{local}}^2}{N_xN_y}}.
+\]
+The algorithm stops when
+\[
+r<10^{-6}
+\]
+or when the maximum iteration limit is reached.
+
+\section{Implementation Notes}
+
+The implementation is split as follows:
+\begin{itemize}
+    \item `src/compute.c`: initialization of coefficients/RHS/exact solution and Jacobi local update.
+    \item `src/main.c`: MPI topology, decomposition, communication, convergence, and timing.
+    \item `include/compute.h`: shared interface and decomposition globals.
+\end{itemize}
+
+Timing is measured with `MPI\_Wtime` around the iterative phase, with barriers for consistent measurement.
+
+\section{Example Run}
+
+Compilation:
+\begin{verbatim}
+mpicc -O2 -Wall -Wextra -Wpedantic -std=c11 -Iinclude \
+      src/main.c src/compute.c -lm -o poisson_mpi
+\end{verbatim}
+
+Execution:
+\begin{verbatim}
+mpirun -n 4 ./poisson_mpi 64 64 20000 1e-6
+\end{verbatim}
+
+Sample output:
+\begin{verbatim}
+2D Poisson with Jacobi (MPI)
+Global domain: ntx=64 nty=64
+Process grid : 2 x 2
+Tolerance    : 1.000e-06
+Max iters    : 20000
+Converged in 3147 iterations
+Final residual: 9.99753550e-07
+Max error vs exact solution: 1.68294513e-03
+Execution time (s): 0.013121
+\end{verbatim}
+
+\section{Conclusion}
+
+A complete MPI Jacobi solver for the 2D Poisson equation was implemented and validated. The Cartesian topology and halo exchanges ensure a clean, scalable decomposition. Residual-based stopping with `MPI\_Allreduce` provides robust convergence control across all process counts.
+
+\end{document}
